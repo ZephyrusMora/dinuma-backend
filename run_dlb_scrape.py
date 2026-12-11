@@ -23,7 +23,6 @@ from app.services.dlb_scraper import (
     resolve_lottery_id,
     scrape_dlb_latest,
     scrape_dlb_historical,
-    get_requests_session,
 )
 from app.services.db import (
     insert_dlb_draw,
@@ -46,7 +45,6 @@ logger = logging.getLogger("run_dlb_scrape")
 def scrape_latest_active_lotteries():
     """Scrape latest draw for all 9 active lotteries and store to database."""
     logger.info("=== Starting DLB Daily Scrape (9 active lotteries) ===")
-    session = get_requests_session()
     total_new = 0
 
     for lid, info in ACTIVE_DLB_LOTTERIES.items():
@@ -56,7 +54,7 @@ def scrape_latest_active_lotteries():
             current_max = get_max_dlb_draw_no(lid)
             logger.info("[%s] Current max draw in DB: %s — fetching latest from DLB", name, current_max)
 
-            draw = scrape_dlb_latest(lid, session=session)
+            draw = scrape_dlb_latest(lid)
             if not draw or not draw.get("draw_no") or not draw.get("numbers"):
                 logger.warning("[%s] No valid draw returned from DLB", name)
                 continue
@@ -97,7 +95,6 @@ def scrape_latest_active_lotteries():
 def backfill_lotteries(max_pages: int, target_lottery: int | str | None = None):
     """Backfill historical draws for active lotteries."""
     logger.info("=== Starting DLB Historical Backfill (pages: %s) ===", max_pages)
-    session = get_requests_session()
 
     if target_lottery is not None:
         targets = [resolve_lottery_id(target_lottery)]
@@ -109,7 +106,7 @@ def backfill_lotteries(max_pages: int, target_lottery: int | str | None = None):
         name = ACTIVE_DLB_LOTTERIES[lid]["name"]
         logger.info("[%s] Backfilling up to %s pages...", name, max_pages)
         try:
-            draws = scrape_dlb_historical(lid, max_pages=max_pages, delay=0.5, session=session)
+            draws = scrape_dlb_historical(lid, max_pages=max_pages, delay=0.5)
             logger.info("[%s] Scraped %s total draws. Saving to database...", name, len(draws))
             inserted = insert_dlb_draws_batch(draws)
             total_inserted += inserted

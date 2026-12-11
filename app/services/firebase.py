@@ -73,6 +73,13 @@ def send_draw_notification(lottery_name: str, draw_no: int, tokens: list[str]) -
         logger.info("No tokens to notify for %s draw %s", lottery_name, draw_no)
         return
 
+    if not _initialized:
+        try:
+            init_firebase()
+        except Exception:
+            logger.exception("Cannot send notification: Firebase initialization failed")
+            return
+
     from app.services.db import deactivate_token  # avoid circular import
 
     message = messaging.MulticastMessage(

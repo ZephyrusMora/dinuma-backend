@@ -261,6 +261,19 @@ def get_max_dlb_draw_no(lottery_id: int) -> int | None:
         return result.scalar()
 
 
+def get_latest_dlb_draw_date(lottery_id: int) -> str | None:
+    """Return the most recent draw date (YYYY-MM-DD) for a given DLB lottery_id."""
+    with engine.connect() as conn:
+        result = conn.execute(
+            text(
+                "SELECT MAX(date) FROM public.dlb_draws "
+                "WHERE lottery_id = :lid AND date ~ '^\\d{4}-\\d{2}-\\d{2}$'"
+            ),
+            {"lid": int(lottery_id)}
+        )
+        return result.scalar()
+
+
 def get_latest_dlb_draw(lottery_id: int) -> dict | None:
     """Return the most recent draw row for a given DLB lottery_id."""
     with engine.connect() as conn:

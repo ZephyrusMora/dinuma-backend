@@ -22,12 +22,14 @@ from app.services.dlb_scraper import (
     ArchivedLotteryError,
     resolve_lottery_id,
     scrape_dlb_latest,
+    scrape_dlb_since_date,
     scrape_dlb_historical,
 )
 from app.services.db import (
     insert_dlb_draw,
     insert_dlb_draws_batch,
     get_max_dlb_draw_no,
+    get_latest_dlb_draw_date,
     get_active_tokens,
 )
 try:
@@ -51,29 +53,37 @@ def scrape_latest_active_lotteries():
         name = info["name"]
         slug = info["slug"]
         try:
-            current_max = get_max_dlb_draw_no(lid)
-            logger.info("[%s] Current max draw in DB: %s — fetching latest from DLB", name, current_max)
+            last_date = get_latest_dlb_draw_date(lid)
+            logger.info("[%s] Last dated entry in DB: %s — fetching draws up to today", name, last_date)
 
-            draw = scrape_dlb_latest(lid)
-            if not draw or not draw.get("draw_no") or not draw.get("numbers"):
-                logger.warning("[%s] No valid draw returned from DLB", name)
+            draws = scrape_dlb_since_date(lid, since_date=last_date)
+            if not draws:
+                logger.info("[%s] No draws returned from DLB", name)
                 continue
 
-            draw_no = draw["draw_no"]
-            inserted = insert_dlb_draw(draw)
+            lottery_new = 0
+            for draw in draws:
+                if not draw.get("draw_no") or not draw.get("numbers"):
+                    logger.warning("[%s] Incomplete draw skipped: %s", name, draw)
+                    continue
 
-            if inserted:
-                total_new += 1
-                logger.info("[%s] Successfully inserted new draw %s (%s)", name, draw_no, draw["date"])
-                try:
-                    draw_no_int = int(draw_no)
-                    tokens = get_active_tokens(slug) or get_active_tokens(name)
-                    if tokens and send_draw_notification:
-                        send_draw_notification(name, draw_no_int, tokens)
-                except Exception as ne:
-                    logger.warning("[%s] Failed to send notification: %s", name, ne)
-            else:
-                logger.info("[%s] Draw %s is already up-to-date in DB", name, draw_no)
+                draw_no = draw["draw_no"]
+                inserted = insert_dlb_draw(draw)
+
+                if inserted:
+                    total_new += 1
+                    lottery_new += 1
+                    logger.info("[%s] Successfully inserted new draw %s (%s)", name, draw_no, draw["date"])
+                    try:
+                        draw_no_int = int(draw_no)
+                        tokens = get_active_tokens(slug) or get_active_tokens(name)
+                        if tokens and send_draw_notification:
+                            send_draw_notification(name, draw_no_int, tokens)
+                    except Exception as ne:
+                        logger.warning("[%s] Failed to send notification: %s", name, ne)
+
+            if lottery_new == 0:
+                logger.info("[%s] Already up-to-date in DB (last date: %s)", name, last_date)
 
         except Exception as e:
             logger.error("[%s] Scrape failed: %s", name, e, exc_info=True)

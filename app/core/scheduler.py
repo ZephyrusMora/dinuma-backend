@@ -4,12 +4,18 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.services.scraper import ScraperFactory
-from app.services.db import insert_draw, get_max_draw_no, get_active_tokens, insert_dlb_draw
+from app.services.db import (
+    insert_draw,
+    get_max_draw_no,
+    get_active_tokens,
+    insert_dlb_draw,
+    get_latest_dlb_draw_date,
+)
 try:
     from app.services.firebase import send_draw_notification
 except (ImportError, Exception):
     send_draw_notification = None
-from app.services.dlb_scraper import ACTIVE_DLB_LOTTERIES, scrape_dlb_latest
+from app.services.dlb_scraper import ACTIVE_DLB_LOTTERIES, scrape_dlb_since_date
 
 logger = logging.getLogger(__name__)
 
@@ -73,22 +79,25 @@ def scheduled_scrape():
 
 
 def scheduled_dlb_scrape():
-    """Run DLB scrape for all 9 active lotteries."""
+    """Run DLB scrape for all 9 active lotteries from their last DB date up to today."""
     logger.info("=== Starting DLB Daily Scheduled Scrape ===")
     for lid, info in ACTIVE_DLB_LOTTERIES.items():
         try:
-            draw = scrape_dlb_latest(lid)
-            if draw and draw.get("draw_no") and draw.get("numbers"):
-                inserted = insert_dlb_draw(draw)
-                if inserted:
-                    logger.info("[%s] Scraped and inserted DLB draw %s", info["name"], draw["draw_no"])
-                    # Send push notifications if tokens exist
-                    draw_no_int = int(draw["draw_no"])
-                    tokens = get_active_tokens(info["slug"]) or get_active_tokens(info["name"])
-                    if tokens and send_draw_notification:
-                        send_draw_notification(info["name"], draw_no_int, tokens)
-                else:
-                    logger.info("[%s] DLB draw %s already up-to-date", info["name"], draw["draw_no"])
+            last_date = get_latest_dlb_draw_date(lid)
+            draws = scrape_dlb_since_date(lid, since_date=last_date)
+            lottery_new = 0
+            for draw in draws:
+                if draw and draw.get("draw_no") and draw.get("numbers"):
+                    inserted = insert_dlb_draw(draw)
+                    if inserted:
+                        lottery_new += 1
+                        logger.info("[%s] Scraped and inserted DLB draw %s (%s)", info["name"], draw["draw_no"], draw.get("date"))
+                        draw_no_int = int(draw["draw_no"])
+                        tokens = get_active_tokens(info["slug"]) or get_active_tokens(info["name"])
+                        if tokens and send_draw_notification:
+                            send_draw_notification(info["name"], draw_no_int, tokens)
+            if lottery_new == 0:
+                logger.info("[%s] DLB draws already up-to-date (last date: %s)", info["name"], last_date)
         except Exception:
             logger.exception("scheduled_dlb_scrape failed for %s", info["name"])
 

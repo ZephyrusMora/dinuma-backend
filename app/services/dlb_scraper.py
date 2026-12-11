@@ -2,6 +2,7 @@ import re
 import logging
 import time
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -324,6 +325,55 @@ def scrape_dlb_latest(lottery_id_or_slug: int | str) -> dict | None:
     if draws:
         return draws[0]
     return None
+
+
+def scrape_dlb_since_date(
+    lottery_id_or_slug: int | str,
+    since_date: str | None = None,
+    until_date: str | None = None,
+    max_pages: int = 10,
+    delay: float = 0.2,
+) -> list[dict]:
+    """Scrape all draws for an active DLB lottery from `since_date` up to `until_date` (inclusive).
+
+    If `since_date` is None (empty DB), fetches only the latest page (page 0) up to `until_date`.
+    Returns draws sorted oldest-to-newest.
+    """
+    lottery_info = validate_active_lottery(lottery_id_or_slug)
+    lot_id = lottery_info["id"]
+
+    if until_date is None:
+        until_date = datetime.now(ZoneInfo("Asia/Colombo")).strftime("%Y-%m-%d")
+
+    collected: list[dict] = []
+    pages_to_scan = 1 if since_date is None else max_pages
+
+    for page in range(pages_to_scan):
+        draws = scrape_dlb_page(lot_id, page_id=page)
+        if not draws:
+            break
+
+        reached_older = False
+        for d in draws:
+            d_date = d.get("date") or ""
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", d_date):
+                continue
+
+            if since_date is not None and d_date < since_date:
+                reached_older = True
+                continue
+
+            if d_date <= until_date:
+                collected.append(d)
+
+        if reached_older:
+            break
+
+        if page + 1 < pages_to_scan and delay > 0:
+            time.sleep(delay)
+
+    collected.sort(key=lambda d: (d.get("date", ""), int(d.get("draw_no", 0)) if str(d.get("draw_no", "")).isdigit() else 0))
+    return collected
 
 
 def scrape_all_active_dlb_latest() -> list[dict]:
